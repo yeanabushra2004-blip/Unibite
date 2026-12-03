@@ -2,6 +2,12 @@ import mongoose from "mongoose";
 import Food from "../model/food.js";
 import Order from "../model/order.js";
 
+// A food is orderable only when the vendor has not disabled it and stock remains.
+const withCurrentAvailability = (food) => {
+	const item = typeof food.toObject === "function" ? food.toObject() : food;
+	return { ...item, available: item.available !== false && item.quantity > 0 };
+};
+
 // Search and filter the public food catalog.
 export const getFoods = async (req, res) => {
 	try {
@@ -36,7 +42,7 @@ export const getFoods = async (req, res) => {
 			.sort({ category: 1, name: 1 })
 			.lean();
 
-		res.json({ foods });
+		res.json({ foods: foods.map(withCurrentAvailability) });
 	} catch (error) {
 		console.error("Food catalog load failed:", error);
 		res.status(500).json({ message: "Could not load the food catalog" });
@@ -50,7 +56,7 @@ export const getVendorFoods = async (req, res) => {
 			.select("name detail category price quantity available imageUrl preparationTime tone")
 			.sort({ name: 1 })
 			.lean();
-		res.json({ foods });
+		res.json({ foods: foods.map(withCurrentAvailability) });
 	} catch (error) {
 		console.error("Vendor menu load failed:", error);
 		res.status(500).json({ message: "Could not load your menu" });
@@ -106,7 +112,7 @@ export const createFood = async (req, res) => {
 			vendor: req.user.role === "vendor" ? req.user.id : null,
 			tone,
 		});
-		res.status(201).json({ message: "Food added to the menu", food });
+		res.status(201).json({ message: "Food added to the menu", food: withCurrentAvailability(food) });
 	} catch (error) {
 		if (error.code === 11000) {
 			return res.status(409).json({ message: "A food with this name already exists in your menu" });
@@ -175,7 +181,7 @@ export const updateFood = async (req, res) => {
 			{ returnDocument: "after", runValidators: true },
 		);
 		if (!food) return res.status(404).json({ message: "Food item not found" });
-		res.json({ message: "Food updated", food });
+		res.json({ message: "Food updated", food: withCurrentAvailability(food) });
 	} catch (error) {
 		if (error.code === 11000) {
 			return res.status(409).json({ message: "A food with this name already exists in your menu" });

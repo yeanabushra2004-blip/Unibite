@@ -64,6 +64,7 @@ export const createPreOrder = async (req, res) => {
 		const orderItems = [];
 		let totalPrice = 0;
 		for (const [foodId, quantity] of quantities) {
+			// Check stock and decrement it atomically, preventing simultaneous orders from overselling.
 			const food = await Food.findOneAndUpdate(
 				{
 					_id: foodId,

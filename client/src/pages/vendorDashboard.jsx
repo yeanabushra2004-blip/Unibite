@@ -102,14 +102,29 @@ function VendorDashboard({ user, onLogout }) {
 	// Load the menu items owned by the signed-in vendor.
 	useEffect(() => {
 		let isActive = true;
-		fetch(`${API_BASE_URL}/foods/vendor`, {
-			headers: { Authorization: `Bearer ${localStorage.getItem("unibiteToken")}` },
-		})
-			.then(readVendorResponse)
-			.then((data) => { if (isActive) setFoods(data.foods); })
-			.catch((loadError) => { if (isActive) setFoodError(loadError.message || "Could not load your menu"); })
-			.finally(() => { if (isActive) setIsLoadingFoods(false); });
-		return () => { isActive = false; };
+		const loadFoods = async () => {
+			try {
+				const response = await fetch(`${API_BASE_URL}/foods/vendor`, {
+					headers: { Authorization: `Bearer ${localStorage.getItem("unibiteToken")}` },
+				});
+				const data = await readVendorResponse(response);
+				if (isActive) {
+					setFoods(data.foods);
+					setFoodError("");
+				}
+			} catch (loadError) {
+				if (isActive) setFoodError(loadError.message || "Could not load your menu");
+			} finally {
+				if (isActive) setIsLoadingFoods(false);
+			}
+		};
+		void loadFoods();
+		// Refresh the menu so stock changes from newly placed orders appear promptly.
+		const timer = window.setInterval(loadFoods, 15000);
+		return () => {
+			isActive = false;
+			window.clearInterval(timer);
+		};
 	}, []);
 
 	// POST creates a food item; PUT updates the item currently being edited.
