@@ -37,13 +37,22 @@ async function readVendorResponse(response) {
 	return data;
 }
 
-function VendorDashboard({ user, onLogout }) {
-	const [orders, setOrders] = useState([]);
-	const [foods, setFoods] = useState([]);
+function VendorDashboard({ user, onLogout, isDemoPreview = false }) {
+	const [orders, setOrders] = useState(() => isDemoPreview ? [
+		{ _id: "preview-order-1", student: { name: "Nusrat Jahan" }, items: [{ mealName: "Chicken Biryani", quantity: 2, preparationTime: 15 }], totalPrice: 360, pickupAt: new Date(Date.now() + 20 * 60000).toISOString(), estimatedPickupAt: new Date(Date.now() + 30 * 60000).toISOString(), pickupToken: "UNI2048", queuePosition: 1, status: "placed" },
+		{ _id: "preview-order-2", student: { name: "Tahmid Hasan" }, items: [{ mealName: "Beef Tehari", quantity: 1, preparationTime: 20 }], totalPrice: 200, pickupAt: new Date(Date.now() + 35 * 60000).toISOString(), estimatedPickupAt: new Date(Date.now() + 45 * 60000).toISOString(), pickupToken: "UNI2049", queuePosition: 2, status: "accepted" },
+		{ _id: "preview-order-3", student: { name: "Sumaiya Rahman" }, items: [{ mealName: "Chicken Chow Mein", quantity: 3, preparationTime: 18 }], totalPrice: 450, pickupAt: new Date(Date.now() + 50 * 60000).toISOString(), estimatedPickupAt: new Date(Date.now() + 55 * 60000).toISOString(), pickupToken: "UNI2050", queuePosition: 3, status: "preparing" },
+		{ _id: "preview-order-4", student: { name: "Adnan Karim" }, items: [{ mealName: "Milk Coffee", quantity: 2, preparationTime: 5 }], totalPrice: 100, pickupAt: new Date(Date.now() + 60 * 60000).toISOString(), estimatedPickupAt: new Date(Date.now() + 65 * 60000).toISOString(), pickupToken: "UNI2051", queuePosition: 4, status: "ready" },
+	] : []);
+	const [foods, setFoods] = useState(() => isDemoPreview ? [
+		{ _id: "preview-food-1", name: "Chicken Biryani", detail: "Basmati rice with spiced chicken", category: "Lunch", price: 180, quantity: 12, available: true, preparationTime: 15, tone: "green" },
+		{ _id: "preview-food-2", name: "Beef Tehari", detail: "Aromatic rice with tender beef", category: "Lunch", price: 200, quantity: 8, available: true, preparationTime: 20, tone: "orange" },
+		{ _id: "preview-food-3", name: "Milk Coffee", detail: "Hot coffee with milk", category: "Drinks", price: 50, quantity: 0, available: false, preparationTime: 5, tone: "red" },
+	] : []);
 	const [error, setError] = useState("");
 	const [foodError, setFoodError] = useState("");
-	const [isLoading, setIsLoading] = useState(true);
-	const [isLoadingFoods, setIsLoadingFoods] = useState(true);
+	const [isLoading, setIsLoading] = useState(!isDemoPreview);
+	const [isLoadingFoods, setIsLoadingFoods] = useState(!isDemoPreview);
 	const [statusMessage, setStatusMessage] = useState("");
 	const [foodMessage, setFoodMessage] = useState("");
 	const [updatingOrderId, setUpdatingOrderId] = useState("");
@@ -60,6 +69,7 @@ function VendorDashboard({ user, onLogout }) {
 
 	// Poll this vendor's order queue and notify only when a new placed order appears.
 	useEffect(() => {
+		if (isDemoPreview) return undefined;
 		let isActive = true;
 		const loadQueue = async () => {
 			try {
@@ -101,6 +111,7 @@ function VendorDashboard({ user, onLogout }) {
 
 	// Load the menu items owned by the signed-in vendor.
 	useEffect(() => {
+		if (isDemoPreview) return undefined;
 		let isActive = true;
 		const loadFoods = async () => {
 			try {
@@ -133,6 +144,23 @@ function VendorDashboard({ user, onLogout }) {
 		setIsSavingFood(true);
 		setFoodError("");
 		setFoodMessage("");
+		if (isDemoPreview) {
+			const previewFood = {
+				...foodDraft,
+				_id: editingFoodId || `preview-food-${Date.now()}`,
+				price: Number(foodDraft.price),
+				quantity: Number(foodDraft.quantity),
+				preparationTime: Number(foodDraft.preparationTime),
+			};
+			setFoods((current) => editingFoodId
+				? current.map((food) => food._id === editingFoodId ? previewFood : food)
+				: [...current, previewFood]);
+			setFoodMessage(editingFoodId ? "Demo food updated." : "Demo food added.");
+			setFoodDraft(emptyFood);
+			setEditingFoodId("");
+			setIsSavingFood(false);
+			return;
+		}
 		try {
 			const response = await fetch(
 				`${API_BASE_URL}/foods${editingFoodId ? `/${editingFoodId}` : ""}`,
@@ -187,6 +215,11 @@ function VendorDashboard({ user, onLogout }) {
 		if (!window.confirm(`Remove ${food.name} from your menu?`)) return;
 		setFoodError("");
 		setFoodMessage("");
+		if (isDemoPreview) {
+			setFoods((current) => current.filter((item) => item._id !== food._id));
+			setFoodMessage("Demo food removed.");
+			return;
+		}
 		try {
 			const response = await fetch(`${API_BASE_URL}/foods/${food._id}`, {
 				method: "DELETE",
@@ -208,6 +241,13 @@ function VendorDashboard({ user, onLogout }) {
 	const toggleAvailability = async (food) => {
 		setFoodError("");
 		setFoodMessage("");
+		if (isDemoPreview) {
+			setFoods((current) => current.map((item) => item._id === food._id
+				? { ...item, available: !item.available, quantity: !item.available ? Math.max(item.quantity, 1) : item.quantity }
+				: item));
+			setFoodMessage("Demo availability updated.");
+			return;
+		}
 		try {
 			const response = await fetch(`${API_BASE_URL}/foods/${food._id}`, {
 				method: "PUT",
@@ -250,6 +290,14 @@ function VendorDashboard({ user, onLogout }) {
 		setError("");
 		setStatusMessage("");
 		setUpdatingOrderId(order._id);
+		if (isDemoPreview) {
+			setOrders((current) => nextStatus.status === "collected"
+				? current.filter((item) => item._id !== order._id)
+				: current.map((item) => item._id === order._id ? { ...item, status: nextStatus.status } : item));
+			setStatusMessage(`Demo order status updated to ${nextStatus.status}.`);
+			setUpdatingOrderId("");
+			return;
+		}
 		try {
 			const response = await fetch(`${API_BASE_URL}/orders/vendor/${order._id}/status`, {
 				method: "PATCH",

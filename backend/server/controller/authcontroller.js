@@ -109,6 +109,11 @@ const loginWithRole = async (req, res, role = null) => {
 				message: "Invalid email or password",
 			});
 		}
+		if (user.active === false) {
+			return res.status(403).json({
+				message: "This account has been suspended. Contact an administrator.",
+			});
+		}
 		// The token carries only the user ID and role, never the password.
 		res.json({
 			message: "Login successful",
@@ -203,7 +208,7 @@ export const updateCurrentUser = async (req, res) => {
 export const getAdminDashboard = async (_req, res) => {
 	try {
 		const users = await User.find()
-			.select("name email studentId phone role createdAt")
+			.select("name email studentId phone role active createdAt")
 			.sort({ createdAt: -1 })
 			.lean();
 
@@ -213,6 +218,7 @@ export const getAdminDashboard = async (_req, res) => {
 				students: users.filter((user) => user.role === "user").length,
 				vendors: users.filter((user) => user.role === "vendor").length,
 				admins: users.filter((user) => user.role === "admin").length,
+				suspended: users.filter((user) => user.active === false).length,
 			},
 			users,
 		});
@@ -278,5 +284,47 @@ export const updateUserRole = async (req, res) => {
 	} catch (error) {
 		console.error("Account role update failed:", error);
 		res.status(500).json({ message: "Could not update account role" });
+	}
+};
+
+// Let administrators suspend or reactivate an account.
+export const updateUserStatus = async (req, res) => {
+	try {
+		const { active } = req.body;
+		if (typeof active !== "boolean") {
+			return res.status(400).json({ message: "Choose active or suspended status" });
+		}
+		if (!mongoose.isValidObjectId(req.params.userId)) {
+			return res.status(404).json({ message: "User not found" });
+		}
+		if (req.params.userId === req.user.id) {
+			return res.status(400).json({ message: "You cannot suspend or reactivate your own account" });
+		}
+
+		const user = await User.findById(req.params.userId);
+		if (!user) {
+			return res.status(404).json({ message: "User not found" });
+		}
+		if (user.role === "admin" && !active && await User.countDocuments({ role: "admin", active: { $ne: false } }) <= 1) {
+			return res.status(409).json({ message: "At least one administrator must remain active" });
+		}
+
+		user.active = active;
+		await user.save();
+		res.json({
+			message: active ? "Account reactivated" : "Account suspended",
+			user: {
+				_id: user._id,
+				name: user.name,
+				email: user.email,
+				studentId: user.studentId,
+				phone: user.phone,
+				role: user.role,
+				active: user.active,
+			},
+		});
+	} catch (error) {
+		console.error("Account status update failed:", error);
+		res.status(500).json({ message: "Could not update account status" });
 	}
 };

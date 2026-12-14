@@ -1,6 +1,7 @@
 import mongoose from "mongoose";
 import Food from "../model/food.js";
 import Order from "../model/order.js";
+import Review from "../model/review.js";
 
 // A food is orderable only when the vendor has not disabled it and stock remains.
 const withCurrentAvailability = (food) => {
@@ -42,7 +43,37 @@ export const getFoods = async (req, res) => {
 			.sort({ category: 1, name: 1 })
 			.lean();
 
-		res.json({ foods: foods.map(withCurrentAvailability) });
+		const [foodRatings, vendorRatings] = await Promise.all([
+			Review.aggregate([
+				{ $unwind: "$foodRatings" },
+				{ $group: { _id: "$foodRatings.food", averageRating: { $avg: "$foodRatings.rating" }, ratingCount: { $sum: 1 } } },
+			]),
+			Review.aggregate([
+				{ $match: { vendor: { $exists: true, $ne: null }, vendorRating: { $exists: true } } },
+				{ $group: { _id: "$vendor", averageRating: { $avg: "$vendorRating" }, ratingCount: { $sum: 1 } } },
+			]),
+		]);
+		const foodRatingById = new Map(foodRatings.map((rating) => [rating._id.toString(), rating]));
+		const vendorRatingById = new Map(vendorRatings.map((rating) => [rating._id.toString(), rating]));
+
+		res.json({
+			foods: foods.map((food) => {
+				const foodRating = foodRatingById.get(food._id.toString());
+				const vendorRating = food.vendor && vendorRatingById.get(food.vendor._id.toString());
+				return {
+					...withCurrentAvailability(food),
+					averageRating: foodRating?.averageRating ?? null,
+					ratingCount: foodRating?.ratingCount ?? 0,
+					vendor: food.vendor
+						? {
+							...food.vendor,
+							averageRating: vendorRating?.averageRating ?? null,
+							ratingCount: vendorRating?.ratingCount ?? 0,
+						}
+						: null,
+				};
+			}),
+		});
 	} catch (error) {
 		console.error("Food catalog load failed:", error);
 		res.status(500).json({ message: "Could not load the food catalog" });

@@ -1,5 +1,5 @@
 import express from "express";
-import { getAdminDashboard, getCurrentUser, getVendors, loginAccount, loginAdmin, loginStudent, loginVendor, registerUser, updateCurrentUser, updateUserRole } from "../controller/authcontroller.js";
+import { getAdminDashboard, getCurrentUser, getVendors, loginAccount, loginAdmin, loginStudent, loginVendor, registerUser, updateCurrentUser, updateUserRole, updateUserStatus } from "../controller/authcontroller.js";
 import { authenticate, authorizeRoles } from "../middleware/authmiddleware.js";
 
 const router = express.Router();
@@ -17,6 +17,7 @@ router.put("/me", authenticate, updateCurrentUser);
 router.get("/vendors", authenticate, authorizeRoles("user"), getVendors);
 router.get("/admin/dashboard", authenticate, authorizeRoles("admin"), getAdminDashboard);
 router.patch("/admin/users/:userId/role", authenticate, authorizeRoles("admin"), updateUserRole);
+router.patch("/admin/users/:userId/status", authenticate, authorizeRoles("admin"), updateUserStatus);
 router.get("/admin-check", authenticate, authorizeRoles("admin"), (req, res) => {
 	res.json({ message: "Admin access granted", user: req.user });
 });

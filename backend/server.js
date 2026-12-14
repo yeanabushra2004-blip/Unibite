@@ -5,6 +5,7 @@ import dotenv from "dotenv";
 import authRoutes from "./server/routes/authroutes.js";
 import foodRoutes from "./server/routes/foodroutes.js";
 import orderRoutes from "./server/routes/orderriutes.js";
+import reviewRoutes from "./server/routes/reviewroutes.js";
 import Food from "./server/model/food.js";
 import User from "./server/model/user.js";
 import defaultFoods from "./server/data/defaultFoods.js";
@@ -22,6 +23,7 @@ app.use(express.json());
 app.use("/api/auth", authRoutes);
 app.use("/api/foods", foodRoutes);
 app.use("/api/orders", orderRoutes);
+app.use("/api/reviews", reviewRoutes);
 
 const PORT = process.env.PORT || 5000;
 const MONGODB_URI = process.env.MONGODB_URI || "mongodb://127.0.0.1:27017/unibite";
@@ -83,6 +85,16 @@ const migrateFoodNameIndex = async () => {
 	await Food.createIndexes();
 };
 
+const migrateAccountStatus = async () => {
+	const { modifiedCount } = await User.updateMany(
+		{ active: { $exists: false } },
+		{ $set: { active: true } },
+	);
+	if (modifiedCount > 0) {
+		console.log(`Initialized account status for ${modifiedCount} existing users.`);
+	}
+};
+
 const provisionOwnerAdmin = async () => {
 	const email = process.env.ADMIN_EMAIL?.trim().toLowerCase();
 	const password = process.env.ADMIN_PASSWORD;
@@ -117,6 +129,7 @@ const startServer = async () => {
 		await mongoose.connect(MONGODB_URI, { dbName: MONGODB_DATABASE });
 		console.log("MongoDB connected successfully.");
 		await migrateFoodNameIndex();
+		await migrateAccountStatus();
 		// Existing accounts predate the approval field and remain active.
 		await provisionOwnerAdmin();
 		await seedFoodCatalog();

@@ -3,6 +3,7 @@ import { randomBytes } from "node:crypto";
 import Food from "../model/food.js";
 import Order from "../model/order.js";
 import QueueCounter from "../model/queuecounter.js";
+import Review from "../model/review.js";
 import User from "../model/user.js";
 
 // Allowed vendor progression; updates that skip a step are rejected below.
@@ -22,7 +23,15 @@ export const getOrderHistory = async (req, res) => {
 			.sort({ orderedAt: -1 })
 			.lean();
 
-		res.json({ orders });
+		const reviews = orders.length
+			? await Review.find({ student: req.user.id, order: { $in: orders.map((order) => order._id) } })
+				.select("order vendorRating foodRatings comment createdAt")
+				.lean()
+			: [];
+		const reviewsByOrder = new Map(reviews.map((review) => [review.order.toString(), review]));
+		res.json({
+			orders: orders.map((order) => ({ ...order, feedback: reviewsByOrder.get(order._id.toString()) || null })),
+		});
 	} catch (error) {
 		console.error("Order history load failed:", error);
 		res.status(500).json({ message: "Could not load order history" });
@@ -277,6 +286,129 @@ export const getAdminOrders = async (_req, res) => {
 	} catch (error) {
 		console.error("Admin order list load failed:", error);
 		res.status(500).json({ message: "Could not load orders" });
+	}
+};
+
+const getDhakaPeriodStart = (period, now) => {
+	const parts = new Intl.DateTimeFormat("en-CA", {
+		timeZone: "Asia/Dhaka",
+		year: "numeric",
+		month: "2-digit",
+		day: "2-digit",
+	}).formatToParts(now);
+	const dateParts = Object.fromEntries(parts.map(({ type, value }) => [type, Number(value)]));
+	const localDate = new Date(Date.UTC(dateParts.year, dateParts.month - 1, dateParts.day));
+
+	if (period === "weekly") {
+		const daysSinceMonday = (localDate.getUTCDay() + 6) % 7;
+		localDate.setUTCDate(localDate.getUTCDate() - daysSinceMonday);
+	} else if (period === "monthly") {
+		localDate.setUTCDate(1);
+	}
+	return new Date(localDate.getTime() - 6 * 60 * 60 * 1000);
+};
+
+export const getAdminAnalytics = async (req, res) => {
+	try {
+		const period = req.query.period || "daily";
+		if (!["daily", "weekly", "monthly"].includes(period)) {
+			return res.status(400).json({ message: "Choose daily, weekly, or monthly analytics" });
+		}
+
+		const now = new Date();
+		const start = getDhakaPeriodStart(period, now);
+		const dateFilter = { orderedAt: { $gte: start, $lte: now } };
+		const activeDateFilter = { ...dateFilter, status: { $ne: "cancelled" } };
+		const [summaryResult, popularFoods, popularVendors, peakResult] = await Promise.all([
+			Order.aggregate([
+				{ $match: dateFilter },
+				{
+					$group: {
+						_id: null,
+						totalOrders: { $sum: 1 },
+						completedOrders: { $sum: { $cond: [{ $in: ["$status", ["collected", "completed"]] }, 1, 0] } },
+						cancelledOrders: { $sum: { $cond: [{ $eq: ["$status", "cancelled"] }, 1, 0] } },
+						revenue: {
+							$sum: {
+								$cond: [
+									{ $eq: ["$status", "cancelled"] },
+									0,
+									{ $ifNull: ["$totalPrice", { $ifNull: ["$priceAtOrder", 0] }] },
+								],
+							},
+						},
+					},
+				},
+			]),
+			Order.aggregate([
+				{ $match: activeDateFilter },
+				{
+					$project: {
+						foodItems: {
+							$cond: [
+								{ $gt: [{ $size: { $ifNull: ["$items", []] } }, 0] },
+								{
+									$map: {
+										input: "$items",
+										as: "item",
+										in: { food: "$$item.food", name: "$$item.mealName", quantity: "$$item.quantity" },
+									},
+								},
+								[{ food: "$food", name: "$mealName", quantity: 1 }],
+							],
+						},
+					},
+				},
+				{ $unwind: "$foodItems" },
+				{
+					$group: {
+						_id: { $ifNull: ["$foodItems.food", "$foodItems.name"] },
+						name: { $first: "$foodItems.name" },
+						quantity: { $sum: { $ifNull: ["$foodItems.quantity", 1] } },
+					},
+				},
+				{ $sort: { quantity: -1, name: 1 } },
+				{ $limit: 5 },
+			]),
+			Order.aggregate([
+				{ $match: { ...activeDateFilter, vendor: { $exists: true, $ne: null } } },
+				{ $group: { _id: "$vendor", orders: { $sum: 1 } } },
+				{ $sort: { orders: -1, _id: 1 } },
+				{ $limit: 5 },
+			]),
+			Order.aggregate([
+				{ $match: dateFilter },
+				{ $group: { _id: { $hour: { date: "$orderedAt", timezone: "Asia/Dhaka" } }, orders: { $sum: 1 } } },
+				{ $sort: { orders: -1, _id: 1 } },
+				{ $limit: 1 },
+			]),
+		]);
+
+		const vendorIds = popularVendors.map((vendor) => vendor._id);
+		const vendors = vendorIds.length
+			? await User.find({ _id: { $in: vendorIds } }).select("name").lean()
+			: [];
+		const vendorNames = new Map(vendors.map((vendor) => [vendor._id.toString(), vendor.name]));
+		const peakHour = peakResult[0]?._id;
+		const peakLabel = peakHour === undefined
+			? null
+			: `${peakHour % 12 || 12}:00 ${peakHour < 12 ? "AM" : "PM"}`;
+
+		res.json({
+			period,
+			rangeStart: start,
+			summary: summaryResult[0] || { totalOrders: 0, completedOrders: 0, cancelledOrders: 0, revenue: 0 },
+			popularFoods,
+			popularVendors: popularVendors.map((vendor) => ({
+				_id: vendor._id,
+				name: vendorNames.get(vendor._id.toString()) || "Former vendor",
+				orders: vendor.orders,
+			})),
+			peakOrderingTime: peakResult[0] ? { hour: peakLabel, orders: peakResult[0].orders } : null,
+		});
+	} catch (error) {
+		console.error("Admin analytics load failed:", error);
+		res.status(500).json({ message: "Could not load order analytics" });
 	}
 };
 

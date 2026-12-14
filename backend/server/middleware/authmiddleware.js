@@ -29,10 +29,13 @@ export const authenticate = async (req, res, next) => {
 	}
 
 	try {
-		const user = await User.findById(payload.id).select("role").lean();
+		const user = await User.findById(payload.id).select("role active").lean();
 		if (!user || !accountRoles.has(user.role)) {
 			return res.status(401).json({ message: "Account not found" });
 		}
+			if (user.active === false) {
+				return res.status(403).json({ message: "This account has been suspended" });
+			}
 		req.user = { ...payload, role: user.role };
 		next();
 	} catch (error) {

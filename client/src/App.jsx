@@ -3,20 +3,24 @@ import Dashboard from "./pages/dashboard";
 import Login from "./pages/login";
 import Register from "./pages/register";
 
-const isFoodSearchPreview = new URLSearchParams(window.location.search).get("preview") === "food-search";
-const previewUser = { name: "Campus Preview", email: "preview@unibite.local", role: "user" };
+const previewMode = new URLSearchParams(window.location.search).get("preview");
+const isPreview = ["food-search", "student", "vendor", "admin"].includes(previewMode);
+const previewRoles = { student: "user", vendor: "vendor", admin: "admin" };
+const previewUser = previewMode === "food-search"
+    ? { name: "Campus Preview", email: "preview@unibite.local", role: "user" }
+    : { name: "Dashboard Preview", email: "preview@unibite.local", role: previewRoles[previewMode] || "user" };
 
 function App() {
     const [showLogin, setShowLogin] = useState(false);
     const [authNotice, setAuthNotice] = useState("");
-    const [user, setUser] = useState(isFoodSearchPreview ? previewUser : null);
+    const [user, setUser] = useState(isPreview ? previewUser : null);
     const [isCheckingSession, setIsCheckingSession] = useState(() =>
-        !isFoodSearchPreview && Boolean(localStorage.getItem("unibiteToken")),
+        !isPreview && Boolean(localStorage.getItem("unibiteToken")),
     );
 
     // Restore the previous login session when the page is refreshed.
     useEffect(() => {
-        if (isFoodSearchPreview) {
+        if (isPreview) {
             return;
         }
 
@@ -35,6 +39,13 @@ function App() {
                     localStorage.removeItem("unibiteUser");
                     setShowLogin(true);
                     setAuthNotice("Your session expired. Please sign in again.");
+                    return;
+                }
+                if (response.status === 403) {
+                    localStorage.removeItem("unibiteToken");
+                    localStorage.removeItem("unibiteUser");
+                    setShowLogin(true);
+                    setAuthNotice("This account has been suspended. Contact an administrator.");
                     return;
                 }
                 if (!response.ok) {
@@ -80,7 +91,7 @@ function App() {
 
     // Dashboard.jsx chooses the view from the authenticated user's role.
     if (user) {
-        return <Dashboard user={user} onLogout={handleLogout} onUserUpdated={handleUserUpdated} isDemoPreview={isFoodSearchPreview} />;
+        return <Dashboard user={user} onLogout={handleLogout} onUserUpdated={handleUserUpdated} isDemoPreview={isPreview} />;
     }
 
     // Visitors without a valid token can switch between auth screens.

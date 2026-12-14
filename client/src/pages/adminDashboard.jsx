@@ -32,10 +32,17 @@ function AdminDashboard({ user, onLogout }) {
 	const [roleMessage, setRoleMessage] = useState("");
 	const [foods, setFoods] = useState([]);
 	const [orders, setOrders] = useState([]);
+	const [analytics, setAnalytics] = useState(null);
+	const [reviews, setReviews] = useState([]);
+	const [analyticsPeriod, setAnalyticsPeriod] = useState("daily");
 	const [isLoadingFoods, setIsLoadingFoods] = useState(true);
 	const [isLoadingOrders, setIsLoadingOrders] = useState(true);
+	const [isLoadingAnalytics, setIsLoadingAnalytics] = useState(true);
+	const [isLoadingReviews, setIsLoadingReviews] = useState(true);
 	const [foodError, setFoodError] = useState("");
 	const [orderError, setOrderError] = useState("");
+	const [analyticsError, setAnalyticsError] = useState("");
+	const [reviewError, setReviewError] = useState("");
 	const [foodMessage, setFoodMessage] = useState("");
 	const [orderMessage, setOrderMessage] = useState("");
 	const [foodDraft, setFoodDraft] = useState(emptyFood);
@@ -88,16 +95,32 @@ function AdminDashboard({ user, onLogout }) {
 			.catch((requestError) => { if (isCurrent) setOrderError(requestError.message); })
 			.finally(() => { if (isCurrent) setIsLoadingOrders(false); });
 
+		fetch(`http://localhost:5000/api/orders/admin/analytics?period=${analyticsPeriod}`, { headers: authorization })
+			.then(readAdminResponse)
+			.then((result) => { if (isCurrent) setAnalytics(result); })
+			.catch((requestError) => { if (isCurrent) setAnalyticsError(requestError.message); })
+			.finally(() => { if (isCurrent) setIsLoadingAnalytics(false); });
+
+		fetch("http://localhost:5000/api/reviews/admin", { headers: authorization })
+			.then(readAdminResponse)
+			.then((result) => { if (isCurrent) setReviews(result.reviews); })
+			.catch((requestError) => { if (isCurrent) setReviewError(requestError.message); })
+			.finally(() => { if (isCurrent) setIsLoadingReviews(false); });
+
 		return () => { isCurrent = false; };
-	}, [reloadKey]);
+	}, [reloadKey, analyticsPeriod]);
 
 	const reloadDashboard = () => {
 		setIsLoading(true);
 		setIsLoadingFoods(true);
 		setIsLoadingOrders(true);
+		setIsLoadingAnalytics(true);
+		setIsLoadingReviews(true);
 		setError("");
 		setFoodError("");
 		setOrderError("");
+		setAnalyticsError("");
+		setReviewError("");
 		setReloadKey((key) => key + 1);
 	};
 
@@ -126,6 +149,31 @@ function AdminDashboard({ user, onLogout }) {
 			reloadDashboard();
 		} catch (requestError) {
 			setError(requestError.message || "Could not update account role");
+		} finally {
+			setSavingUserId("");
+		}
+	};
+
+	const updateAccountStatus = async (account) => {
+		setSavingUserId(account._id);
+		setError("");
+		setRoleMessage("");
+		try {
+			const active = account.active === false;
+			const response = await fetch(`http://localhost:5000/api/auth/admin/users/${account._id}/status`, {
+				method: "PATCH",
+				headers: {
+					"Content-Type": "application/json",
+					Authorization: `Bearer ${localStorage.getItem("unibiteToken")}`,
+				},
+				body: JSON.stringify({ active }),
+			});
+			const result = await response.json();
+			if (!response.ok) throw new Error(result.message || "Could not update account status");
+			setRoleMessage(result.message);
+			reloadDashboard();
+		} catch (requestError) {
+			setError(requestError.message || "Could not update account status");
 		} finally {
 			setSavingUserId("");
 		}
@@ -274,6 +322,25 @@ function AdminDashboard({ user, onLogout }) {
 					<article className="admin-stat"><span>Student accounts</span><strong>{isLoading ? "..." : data?.stats.students ?? 0}</strong><small>Standard accounts</small></article>
 					<article className="admin-stat"><span>Vendor accounts</span><strong>{isLoading ? "..." : data?.stats.vendors ?? 0}</strong><small>Campus food vendors</small></article>
 					<article className="admin-stat"><span>Administrators</span><strong>{isLoading ? "..." : data?.stats.admins ?? 0}</strong><small>Privileged accounts</small></article>
+					<article className="admin-stat"><span>Suspended accounts</span><strong>{isLoading ? "..." : data?.stats.suspended ?? 0}</strong><small>Blocked from access</small></article>
+				</section>
+
+				<section className="admin-analytics-section" aria-labelledby="admin-analytics-title">
+					<div className="admin-section-heading"><div><p className="dashboard-kicker">PLATFORM INSIGHTS</p><h2 id="admin-analytics-title">Order analytics</h2></div><label className="analytics-period-select">Statistics period<select value={analyticsPeriod} onChange={(event) => { setAnalyticsPeriod(event.target.value); setIsLoadingAnalytics(true); setAnalyticsError(""); }}><option value="daily">Today</option><option value="weekly">This week</option><option value="monthly">This month</option></select></label></div>
+					{analyticsError && <p className="admin-error" role="alert">{analyticsError}</p>}
+					{isLoadingAnalytics ? <p className="admin-state">Loading analytics...</p> : analytics && <>
+						<div className="analytics-stats">
+							<article className="admin-stat"><span>Orders</span><strong>{analytics.summary.totalOrders}</strong><small>{analytics.period} total</small></article>
+							<article className="admin-stat"><span>Collected</span><strong>{analytics.summary.completedOrders}</strong><small>Completed orders</small></article>
+							<article className="admin-stat"><span>Cancelled</span><strong>{analytics.summary.cancelledOrders}</strong><small>Cancelled orders</small></article>
+							<article className="admin-stat"><span>Revenue</span><strong>{formatPrice(analytics.summary.revenue)}</strong><small>Excludes cancelled orders</small></article>
+							<article className="admin-stat"><span>Peak ordering time</span><strong>{analytics.peakOrderingTime?.hour || "—"}</strong><small>{analytics.peakOrderingTime ? `${analytics.peakOrderingTime.orders} orders` : "No orders in this period"}</small></article>
+						</div>
+						<div className="analytics-rankings">
+							<article><h3>Popular foods</h3>{analytics.popularFoods.length ? <ol>{analytics.popularFoods.map((food) => <li key={String(food._id)}><span>{food.name || "Removed food"}</span><strong>{food.quantity} ordered</strong></li>)}</ol> : <p>No food orders in this period.</p>}</article>
+							<article><h3>Popular vendors</h3>{analytics.popularVendors.length ? <ol>{analytics.popularVendors.map((vendor) => <li key={vendor._id}><span>{vendor.name}</span><strong>{vendor.orders} orders</strong></li>)}</ol> : <p>No vendor orders in this period.</p>}</article>
+						</div>
+					</>}
 				</section>
 
 				{/* Admin catalog form and table for adding, editing, and deleting foods. */}
@@ -326,14 +393,23 @@ function AdminDashboard({ user, onLogout }) {
 					</table></div>}
 				</section>
 
+				<section className="admin-users-section" aria-labelledby="admin-feedback-title">
+					<div className="admin-section-heading"><div><p className="dashboard-kicker">STUDENT VOICE</p><h2 id="admin-feedback-title">Recent feedback</h2></div></div>
+					{reviewError && <p className="admin-error" role="alert">{reviewError}</p>}
+					{isLoadingReviews ? <p className="admin-state">Loading feedback...</p> : reviews.length === 0 ? <p className="admin-state">No feedback has been submitted yet.</p> : <div className="admin-table-scroll"><table className="admin-users-table">
+						<thead><tr><th>Student</th><th>Vendor rating</th><th>Food ratings</th><th>Comment</th><th>Submitted</th></tr></thead>
+						<tbody>{reviews.map((review) => <tr key={review._id}><td>{review.student?.name || "Student"}<small className="admin-food-detail">{review.vendor?.name || "Vendor unavailable"}</small></td><td>{review.vendorRating ? `${review.vendorRating} / 5` : "—"}</td><td>{review.foodRatings.map((rating) => `${rating.foodName} ${rating.rating}/5`).join(", ")}</td><td className="admin-feedback-comment">{review.comment}</td><td>{new Date(review.createdAt).toLocaleDateString()}</td></tr>)}</tbody>
+					</table></div>}
+				</section>
+
 				{/* Search accounts and update their assigned roles. */}
 				<section className="admin-users-section">
 					<div className="admin-section-heading"><div><p className="dashboard-kicker">STUDENT MANAGEMENT</p><h2>Registered accounts</h2></div><button type="button" onClick={reloadDashboard} disabled={isLoading}>Refresh</button></div>
 					{roleMessage && <p className="admin-role-message" role="status">{roleMessage}</p>}
 					<label className="admin-account-search">Find student/account<input type="search" value={accountSearch} onChange={(event) => setAccountSearch(event.target.value)} placeholder="Search name, email, Student ID, or role" /></label>
 					{isLoading ? <p className="admin-state">Loading accounts...</p> : visibleAccounts.length ? <div className="admin-table-scroll"><table className="admin-users-table">
-						<thead><tr><th>Name</th><th>Email</th><th>Student ID</th><th>Phone</th><th>Role</th><th>Action</th></tr></thead>
-						<tbody>{visibleAccounts.map((account) => <tr key={account._id}><td>{account.name}</td><td>{account.email}</td><td>{account.studentId}</td><td>{account.phone}</td><td><select className="admin-role-select" aria-label={`Role for ${account.name}`} value={roleDrafts[account._id] ?? account.role} onChange={(event) => setRoleDrafts((drafts) => ({ ...drafts, [account._id]: event.target.value }))}><option value="user">Student</option><option value="vendor">Vendor</option><option value="admin">Admin</option></select></td><td><button className="admin-role-save" type="button" onClick={() => saveRole(account)} disabled={(roleDrafts[account._id] ?? account.role) === account.role || savingUserId === account._id}>{savingUserId === account._id ? "Saving..." : "Save role"}</button></td></tr>)}</tbody>
+						<thead><tr><th>Name</th><th>Email</th><th>Student ID</th><th>Phone</th><th>Role</th><th>Status</th><th>Action</th></tr></thead>
+						<tbody>{visibleAccounts.map((account) => <tr key={account._id}><td>{account.name}</td><td>{account.email}</td><td>{account.studentId}</td><td>{account.phone}</td><td><select className="admin-role-select" aria-label={`Role for ${account.name}`} value={roleDrafts[account._id] ?? account.role} onChange={(event) => setRoleDrafts((drafts) => ({ ...drafts, [account._id]: event.target.value }))}><option value="user">Student</option><option value="vendor">Vendor</option><option value="admin">Admin</option></select></td><td><span className={`account-role${account.active === false ? " is-admin" : ""}`}>{account.active === false ? "Suspended" : "Active"}</span></td><td><button className="admin-role-save" type="button" onClick={() => saveRole(account)} disabled={(roleDrafts[account._id] ?? account.role) === account.role || savingUserId === account._id}>{savingUserId === account._id ? "Saving..." : "Save role"}</button><button className={`admin-role-save${account.active === false ? "" : " danger"}`} type="button" onClick={() => updateAccountStatus(account)} disabled={savingUserId === account._id}>{savingUserId === account._id ? "Saving..." : account.active === false ? "Reactivate" : "Suspend"}</button></td></tr>)}</tbody>
 					</table></div> : <p className="admin-state">{data?.users.length ? "No accounts match your search." : "No accounts found."}</p>}
 				</section>
 			</main>

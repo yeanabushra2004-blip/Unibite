@@ -34,6 +34,20 @@ const orderStatusSteps = [
 	{ value: "collected", label: "Collected" },
 ];
 const activePickupStatuses = ["placed", "accepted", "preparing", "ready"];
+const completedOrderStatuses = ["collected", "completed"];
+const getOrderFoods = (order) => {
+	const items = order.items?.length
+		? order.items
+		: order.food
+			? [{ food: order.food, mealName: order.mealName }]
+			: [];
+	return [...new Map(items
+		.map((item) => {
+			const foodId = typeof item.food === "string" ? item.food : item.food?._id;
+			return foodId ? [foodId, { foodId, name: item.mealName || "Food item" }] : null;
+		})
+		.filter(Boolean)).values()];
+};
 const getDefaultPickupTime = () => {
 	const pickup = new Date(Date.now() + 60 * 60 * 1000);
 	pickup.setSeconds(0, 0);
@@ -71,7 +85,29 @@ function Dashboard({ user, onLogout, onUserUpdated, isDemoPreview = false }) {
 		}
 	});
 	const [showFavorites, setShowFavorites] = useState(false);
-	const [orderHistory, setOrderHistory] = useState([]);
+	const [orderHistory, setOrderHistory] = useState(() => isDemoPreview ? [{
+		_id: "preview-collected-order",
+		vendor: { _id: "preview-vendor", name: "Campus Vendor" },
+		food: "preview-chicken-biryani",
+		mealName: "Chicken Biryani",
+		category: "Lunch",
+		priceAtOrder: 180,
+		items: [{
+			food: "preview-chicken-biryani",
+			mealName: "Chicken Biryani",
+			category: "Lunch",
+			priceAtOrder: 180,
+			quantity: 1,
+		}],
+		totalPrice: 180,
+		pickupToken: "DEMO2048",
+		queuePosition: 1,
+		pickupAt: new Date(Date.now() - 60 * 60000).toISOString(),
+		estimatedPickupAt: new Date(Date.now() - 55 * 60000).toISOString(),
+		status: "collected",
+		orderedAt: new Date(Date.now() - 90 * 60000).toISOString(),
+		feedback: null,
+	}] : []);
 	const [pickupNotifications, setPickupNotifications] = useState([]);
 	const [isHistoryLoading, setIsHistoryLoading] = useState(!isDemoPreview);
 	const [historyError, setHistoryError] = useState("");
@@ -80,6 +116,9 @@ function Dashboard({ user, onLogout, onUserUpdated, isDemoPreview = false }) {
 	const [minPrice, setMinPrice] = useState("");
 	const [maxPrice, setMaxPrice] = useState("");
 	const [historyMessage, setHistoryMessage] = useState("");
+	const [reviewMessage, setReviewMessage] = useState("");
+	const [reviewDrafts, setReviewDrafts] = useState({});
+	const [submittingReviewId, setSubmittingReviewId] = useState("");
 	const [cart, setCart] = useState([]);
 	const [pickupTime, setPickupTime] = useState(getDefaultPickupTime);
 	const [isCheckingOut, setIsCheckingOut] = useState(false);
@@ -332,6 +371,40 @@ function Dashboard({ user, onLogout, onUserUpdated, isDemoPreview = false }) {
 		}
 	}
 
+	async function submitReview(event, order) {
+		event.preventDefault();
+		setHistoryError("");
+		setReviewMessage("");
+		const draft = reviewDrafts[order._id] || {};
+		const foodItems = getOrderFoods(order);
+		setSubmittingReviewId(order._id);
+		try {
+			const response = await fetch(`${API_BASE_URL}/reviews/orders/${order._id}`, {
+				method: "POST",
+				headers: {
+					"Content-Type": "application/json",
+					Authorization: `Bearer ${localStorage.getItem("unibiteToken")}`,
+				},
+				body: JSON.stringify({
+					vendorRating: order.vendor ? Number(draft.vendorRating || 5) : undefined,
+					foodRatings: foodItems.map(({ foodId }) => ({
+						foodId,
+						rating: Number(draft.foodRatings?.[foodId] || 5),
+					})),
+					comment: draft.comment || "",
+				}),
+			});
+			const result = await readApiResponse(response);
+			setOrderHistory((current) => current.map((item) =>
+				item._id === order._id ? { ...item, feedback: result.review } : item));
+			setReviewMessage(result.message);
+		} catch (error) {
+			setHistoryError(error.message);
+		} finally {
+			setSubmittingReviewId("");
+		}
+	}
+
 	// FR-03: Filter the food list by keyword, category, saved preference, and price range.
 	const filteredMeals = meals.filter((meal) => {
 		const keyword = searchKeyword.trim().toLowerCase();
@@ -398,6 +471,7 @@ function Dashboard({ user, onLogout, onUserUpdated, isDemoPreview = false }) {
 		.filter((order) => order.pickupToken && order.status !== "cancelled")
 		.sort((first, second) => new Date(second.orderedAt) - new Date(first.orderedAt));
 	const readyPickupOrders = trackedOrders.filter((order) => order.status === "ready");
+	const feedbackOrders = orderHistory.filter((order) => completedOrderStatuses.includes(order.status));
 	const nextPickupOrder = orderHistory
 		.filter((order) => activePickupStatuses.includes(order.status) && order.pickupAt)
 		.sort((first, second) => new Date(first.pickupAt) - new Date(second.pickupAt))[0];
@@ -405,10 +479,10 @@ function Dashboard({ user, onLogout, onUserUpdated, isDemoPreview = false }) {
 	const cartVendorIds = [...new Set(cart.map((item) => item.vendorId).filter(Boolean))];
 
 	if (user.role === "admin") {
-		return <AdminDashboard user={user} onLogout={onLogout} />;
+		return <AdminDashboard user={user} onLogout={onLogout} isDemoPreview={isDemoPreview} />;
 	}
 	if (user.role === "vendor") {
-		return <VendorDashboard user={user} onLogout={onLogout} />;
+		return <VendorDashboard user={user} onLogout={onLogout} isDemoPreview={isDemoPreview} />;
 	}
 	return (
 		<div className="dashboard-page">
@@ -494,6 +568,34 @@ function Dashboard({ user, onLogout, onUserUpdated, isDemoPreview = false }) {
 							</article>;
 						})}
 					</div>}
+					{feedbackOrders.length > 0 && <section className="order-feedback-list" aria-label="Rate completed orders">
+						<h3>Rate your completed orders</h3>
+						{reviewMessage && <p className="order-history-message" role="status">{reviewMessage}</p>}
+						{feedbackOrders.map((order) => {
+							const foodItems = getOrderFoods(order);
+							const draft = reviewDrafts[order._id] || {
+								vendorRating: "5",
+								foodRatings: Object.fromEntries(foodItems.map(({ foodId }) => [foodId, "5"])),
+								comment: "",
+							};
+							return <article className="order-feedback-card" key={order._id}>
+								<div className="order-feedback-heading">
+									<strong>{order.vendor?.name || "Order"} · {new Date(order.orderedAt).toLocaleDateString()}</strong>
+									<span>Order {order._id}</span>
+								</div>
+								{order.feedback ? <div className="submitted-feedback" role="status">
+									<strong>Feedback submitted{order.feedback.vendorRating ? ` · Vendor ${order.feedback.vendorRating}/5` : ""}</strong>
+									<p>{order.feedback.comment}</p>
+									{order.feedback.foodRatings?.map((rating) => <small key={rating.food}>{rating.foodName}: {rating.rating}/5</small>)}
+								</div> : foodItems.length === 0 ? <p className="order-history-error">Feedback is unavailable because this order has no saved food items.</p> : <form className="order-feedback-form" onSubmit={(event) => submitReview(event, order)}>
+									{order.vendor && <label>Vendor rating<select required value={draft.vendorRating} onChange={(event) => setReviewDrafts((current) => ({ ...current, [order._id]: { ...draft, vendorRating: event.target.value } }))}>{[5, 4, 3, 2, 1].map((rating) => <option key={rating} value={rating}>{rating} / 5</option>)}</select></label>}
+									{foodItems.map(({ foodId, name }) => <label key={foodId}>{name} rating<select required value={draft.foodRatings?.[foodId] || "5"} onChange={(event) => setReviewDrafts((current) => ({ ...current, [order._id]: { ...draft, foodRatings: { ...draft.foodRatings, [foodId]: event.target.value } } }))}>{[5, 4, 3, 2, 1].map((rating) => <option key={rating} value={rating}>{rating} / 5</option>)}</select></label>)}
+									<label className="feedback-comment">Comment<textarea required maxLength={500} value={draft.comment} onChange={(event) => setReviewDrafts((current) => ({ ...current, [order._id]: { ...draft, comment: event.target.value } }))} placeholder="How was your order?" /></label>
+									<button className="admin-role-save" type="submit" disabled={submittingReviewId === order._id}>{submittingReviewId === order._id ? "Submitting..." : "Submit feedback"}</button>
+								</form>}
+							</article>;
+						})}
+					</section>}
 					{orderSummary.items.size === 0
 						? <p className="empty-meals">{isHistoryLoading ? "Loading your orders…" : "You have not ordered anything yet. Choose a food below to get started."}</p>
 						: <div className="order-table-scroll"><table className="order-history-table">
@@ -550,6 +652,7 @@ function Dashboard({ user, onLogout, onUserUpdated, isDemoPreview = false }) {
 											<h3>{meal.name}</h3>
 											<p>{meal.detail}</p>
 											{meal.vendor?.name && <p className="meal-vendor">By {meal.vendor.name}</p>}
+											{(meal.ratingCount > 0 || meal.vendor?.ratingCount > 0) && <p className="meal-rating">{meal.ratingCount > 0 && `Food ★ ${meal.averageRating.toFixed(1)} (${meal.ratingCount})`}{meal.ratingCount > 0 && meal.vendor?.ratingCount > 0 && " · "}{meal.vendor?.ratingCount > 0 && `Vendor ★ ${meal.vendor.averageRating.toFixed(1)} (${meal.vendor.ratingCount})`}</p>}
 											<p className="meal-preparation-time">Preparation: {meal.preparationTime || 15} min</p>
 											<div className="meal-stock">
 												<span className={meal.available !== false && meal.quantity > 0 ? "stock-available" : "stock-sold-out"}>

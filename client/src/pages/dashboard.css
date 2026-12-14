@@ -159,7 +159,7 @@
 .admin-welcome h1 { margin: 0; color: var(--dash-ink); font: 700 clamp(34px, 5vw, 52px)/1.05 Georgia, serif; }
 .admin-welcome > div > p:last-child { margin: 12px 0 0; color: var(--dash-muted); font-size: 13px; }
 .admin-date { padding: 10px 12px; border: 1px solid var(--dash-line); border-radius: 7px; background: white; color: var(--dash-muted); font-size: 11px; }
-.admin-stats { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 16px; margin-top: 36px; }
+.admin-stats { display: grid; grid-template-columns: repeat(5, minmax(0, 1fr)); gap: 16px; margin-top: 36px; }
 .admin-stat { display: grid; gap: 8px; padding: 20px; border: 1px solid var(--dash-line); border-radius: 10px; background: white; }
 .admin-stat > span { color: var(--dash-muted); font-size: 11px; }
 .admin-stat strong { color: var(--dash-ink); font: 700 32px Georgia, serif; }
@@ -286,7 +286,7 @@
 	.admin-header-user > span { max-width: 90px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 	.admin-main { padding: 38px 20px 52px; }
 	.admin-welcome { align-items: flex-start; flex-direction: column; }
-	.admin-stats { grid-template-columns: 1fr; margin-top: 28px; }
+	.admin-stats, .analytics-stats { grid-template-columns: repeat(2, minmax(0, 1fr)); margin-top: 28px; }
 	.admin-users-section { margin-top: 36px; }
 	.admin-section-heading h2 { font-size: 23px; }
 	.admin-food-form { grid-template-columns: 1fr; }
@@ -323,4 +323,48 @@
 
 @media (max-width: 420px) {
 	.food-filters { grid-template-columns: 1fr; }
+	.admin-stats, .analytics-stats { grid-template-columns: 1fr; }
+}
+
+.meal-info p.meal-rating { margin: -8px 0 14px; color: var(--dash-green); font-size: 10px; font-weight: 700; }
+.order-feedback-list { display: grid; gap: 12px; margin-top: 22px; }
+.order-feedback-list > h3 { margin: 0; color: var(--dash-ink); font: 700 18px Georgia, serif; }
+.order-feedback-card { display: grid; gap: 12px; padding: 15px; border: 1px solid var(--dash-line); border-radius: 9px; background: #fcfdfb; }
+.order-feedback-heading { display: flex; flex-wrap: wrap; justify-content: space-between; gap: 8px; }
+.order-feedback-heading strong { color: var(--dash-ink); font-size: 12px; }
+.order-feedback-heading span { color: var(--dash-muted); font-size: 10px; overflow-wrap: anywhere; }
+.order-feedback-form { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 12px; }
+.order-feedback-form label { display: grid; gap: 6px; color: var(--dash-muted); font-size: 11px; font-weight: 700; }
+.order-feedback-form select, .order-feedback-form textarea { width: 100%; box-sizing: border-box; padding: 9px; border: 1px solid var(--dash-line); border-radius: 6px; background: white; color: var(--dash-ink); font: 12px Arial, sans-serif; }
+.order-feedback-form .feedback-comment { grid-column: 1 / -1; }
+.order-feedback-form textarea { min-height: 76px; resize: vertical; }
+.order-feedback-form button { justify-self: start; }
+.submitted-feedback { display: grid; gap: 6px; color: var(--dash-green); font-size: 11px; }
+.submitted-feedback p { margin: 0; color: var(--dash-ink); }
+.submitted-feedback small { color: var(--dash-muted); }
+.admin-analytics-section { margin-top: 48px; }
+.analytics-period-select { display: grid; gap: 6px; color: var(--dash-muted); font-size: 10px; font-weight: 700; }
+.analytics-period-select select { padding: 9px; border: 1px solid var(--dash-line); border-radius: 6px; background: white; color: var(--dash-ink); font-size: 11px; }
+.analytics-stats { display: grid; grid-template-columns: repeat(5, minmax(0, 1fr)); gap: 12px; }
+.analytics-stats .admin-stat { padding: 16px; }
+.analytics-stats .admin-stat strong { font-size: 24px; }
+.analytics-rankings { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 14px; margin-top: 14px; }
+.analytics-rankings article { padding: 18px; border: 1px solid var(--dash-line); border-radius: 10px; background: white; }
+.analytics-rankings h3 { margin: 0 0 12px; color: var(--dash-ink); font: 700 17px Georgia, serif; }
+.analytics-rankings ol { display: grid; gap: 9px; margin: 0; padding-left: 20px; }
+.analytics-rankings li { padding-left: 3px; color: var(--dash-ink); font-size: 11px; }
+.analytics-rankings li span { margin-right: 10px; }
+.analytics-rankings li strong { color: var(--dash-green); }
+.analytics-rankings p { margin: 0; color: var(--dash-muted); font-size: 11px; }
+.admin-users-table td.admin-feedback-comment { min-width: 180px; max-width: 340px; white-space: normal; overflow-wrap: anywhere; }
+
+@media (max-width: 760px) {
+	.analytics-rankings { grid-template-columns: 1fr; }
+	.admin-stats, .analytics-stats { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+	.order-feedback-form { grid-template-columns: 1fr; }
+	.order-feedback-form .feedback-comment { grid-column: auto; }
+}
+
+@media (max-width: 420px) {
+	.admin-stats, .analytics-stats { grid-template-columns: 1fr; }
 }

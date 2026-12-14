@@ -5,6 +5,7 @@ import {
 	createOrder,
 	createPreOrder,
 	getAdminOrders,
+	getAdminAnalytics,
 	getOrderHistory,
 	getVendorQueue,
 	updateVendorOrderStatus,
@@ -14,6 +15,7 @@ import { authenticate, authorizeRoles } from "../middleware/authmiddleware.js";
 const router = express.Router();
 
 router.get("/admin", authenticate, authorizeRoles("admin"), getAdminOrders);
+router.get("/admin/analytics", authenticate, authorizeRoles("admin"), getAdminAnalytics);
 router.patch("/admin/:orderId/complete", authenticate, authorizeRoles("admin"), completeAdminOrder);
 router.delete("/admin/:orderId", authenticate, authorizeRoles("admin"), cancelOrder);
 router.get("/", authenticate, authorizeRoles("user"), getOrderHistory);
